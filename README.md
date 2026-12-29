@@ -19,12 +19,10 @@
 
 ## 截图
 
-<!-- 截图占位：把真机截图放到 screenshots/ 目录后取消下面注释
-![报表列表](screenshots/report-list.png)
-![分部分项清单](screenshots/e1.png)
--->
 
-（截图待补充，见 `screenshots/` 目录。）
+<img width="1774" height="998" alt="image" src="https://github.com/user-attachments/assets/c3905ef5-8742-4f4b-a7f1-76e029b42362" />
+
+
 
 ## 安装方法
 
