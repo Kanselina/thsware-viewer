@@ -2,7 +2,7 @@
 
 在安卓手机上直接打开清华斯维尔清单计价工程文件，查看预算书报表。只读查看，不修改原文件、不重算造价。
 
-当前版本：**v1.0**（包名 `com.kan.thswareviewer`，安卓 8.0 / API 26 及以上）
+当前版本：**v1.3**（包名 `com.kan.thswareviewer`，安卓 8.0 / API 26 及以上）
 
 ## 功能
 
@@ -14,15 +14,18 @@
 - **附带格式查看**：`.xlsx`（多工作表）、`.csv`、`.xml`、`.mdb` / `.accdb`。
 - **搜索**：表内关键词过滤。
 - **导出**：当前表导出 CSV（带 BOM，Excel 打开中文不乱码）；导出 PDF（A4，清单表横向、封面/汇总纵向，表头每页重复，页脚页码）。
+- **表格缩放**：双指捏合缩放表格（30%–200%，双击恢复 100%），缩放后单指拖动平移，竖屏也能自己控制可见内容大小。
 - **界面**：浅色双色交替行 + 行分隔线，分部/合计行浅色底加粗，金额右对齐、两位小数；长表右下角浮动按钮一键返回顶部；标题栏 ⋮ 菜单含「关于」。
 - 原始数据表默认不显示，藏在「高级：原始数据表」入口里。
 
 ## 截图
 
+<!-- 截图占位：把真机截图放到 screenshots/ 目录后取消下面注释
+![报表列表](screenshots/report-list.png)
+![分部分项清单](screenshots/e1.png)
+-->
 
-<img width="1774" height="998" alt="image" src="https://github.com/user-attachments/assets/c3905ef5-8742-4f4b-a7f1-76e029b42362" />
-
-
+（截图待补充，见 `screenshots/` 目录。）
 
 ## 安装方法
 
@@ -42,7 +45,7 @@ cd app
 TOOLS=/path/to/android-tools bash build.sh
 ```
 
-产物 `app/thsware-viewer-v1.0.apk`。首次构建会自动生成 `debug.keystore` 自签名（不进仓库；与已发布 APK 签名可能不同，覆盖安装提示签名不一致时先卸载旧版）。
+产物 `app/thsware-viewer-v1.3.apk`。首次构建会自动生成 `debug.keystore` 自签名（不进仓库；与已发布 APK 签名可能不同，覆盖安装提示签名不一致时先卸载旧版）。
 
 Python 参考解析器在 `python/`：
 

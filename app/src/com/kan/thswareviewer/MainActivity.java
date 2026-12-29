@@ -24,7 +24,8 @@ public class MainActivity extends Activity {
     QdyParser.Project qdgProject; QdyParser.Unit curUnit; String docTitle="";
     static final int C_PRIMARY=0xFF1565C0,C_BG=0xFFF2F5F9,C_CARD=0xFFFFFFFF,C_BORDER=0xFFB6C2CC,C_TEXT=0xFF1A2733,C_MUTED=0xFF5B6B78,C_ZEBRA=0xFFEFF4F9,C_EMPH=0xFFFBF0DD,C_TOTAL=0xFFE1EDF8,C_DIVIDER=0xFFD3DEE8;
     static final String[] KEYS={"清单","定额","工程","项目","材料","取费","费用","预算","工料","信息价"};
-    static final String VERSION="v1.0";
+    static final String VERSION="v1.3";
+    float tableScale=1f; TextView zoomLabel;
 
 
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
@@ -382,7 +383,7 @@ public class MainActivity extends Activity {
             shown=pageSize(); runOnUiThread(this::showData);
         }catch(Exception e){ err(e);} }).start();
     }
-    void showData(){ content.removeAllViews();
+    void showData(){ tableScale=1f; content.removeAllViews();
         if(scrollView!=null) scrollView.post(()->scrollView.scrollTo(0,0));
         TextView h=tv(curTable,18,C_TEXT,true); h.setPadding(dp(2),dp(16),0,dp(2)); content.addView(h);
         TextView meta=tv(curRows.size()+" 行 × "+curCols.size()+" 列",13,C_MUTED,false);
@@ -414,13 +415,76 @@ public class MainActivity extends Activity {
         List<String[]> rows=new ArrayList<>();
         for(String[] r:curRows){ if(q.isEmpty()){rows.add(r);continue;} for(String c:r) if(c.toLowerCase().contains(q)){rows.add(r);break;} }
         TextView info=new TextView(this); info.setText("显示 "+Math.min(shown,rows.size())+" / "+rows.size()+" 行"); holder.addView(info);
-        HorizontalScrollView hs=new HorizontalScrollView(this); TableLayout tl=new TableLayout(this);
+        zoomLabel=tv(zoomHint(),12,C_MUTED,false); zoomLabel.setPadding(dp(2),dp(2),0,dp(4)); holder.addView(zoomLabel);
+        TableLayout tl=new TableLayout(this);
         tl.setBackgroundColor(C_CARD);
         tl.addView(makeRow(curCols.toArray(new String[0]),true,0));
         tl.addView(divider());
         for(int i=0;i<Math.min(shown,rows.size());i++){ tl.addView(makeRow(rows.get(i),false,i)); tl.addView(divider()); }
-        hs.addView(tl); holder.addView(hs);
+        // 双指缩放容器：缩放表格内容，横向靠本容器滚动、纵向靠外层页面滚动平移
+        FrameLayout wrap=new FrameLayout(this); wrap.addView(tl);
+        ZoomScrollView hs=new ZoomScrollView(this,tl,wrap);
+        hs.setBackgroundColor(C_CARD); hs.addView(wrap); holder.addView(hs);
+        hs.post(()->hs.applyScale(tableScale,0,0));
         if(rows.size()>shown){ Button more=new Button(this); more.setText("加载更多"); more.setOnClickListener(v->{shown+=pageSize(); renderGrid(holder);}); holder.addView(more); }
+    }
+    String zoomHint(){ return "缩放 "+Math.round(tableScale*100)+"%（双指捏合缩放 30%–200%，双击恢复 100%）"; }
+    // 表格双指缩放：ScaleGestureDetector 缩放 TableLayout（pivot 左上角），
+    // 外层 wrap 按缩放后尺寸占位，横向滚动在本容器、纵向滚动在外层页面，
+    // 缩放后单指拖动即可平移查看；双指时锁定手势不与滚动冲突。
+    class ZoomScrollView extends HorizontalScrollView {
+        final View table; final FrameLayout wrap; final ScaleGestureDetector scaler; final GestureDetector taps;
+        boolean pinching=false; int baseW=0,baseH=0; // 表格未缩放的自然尺寸，只测一次
+        // 自然尺寸测量：UNSPECIFIED 不受父容器约束，避免缩小后宽度被压、逐帧复利收缩
+        void ensureBase(){ if(baseW>0) return;
+            int un=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+            table.measure(un,un); baseW=table.getMeasuredWidth(); baseH=table.getMeasuredHeight();
+            // 表格固定为自然尺寸，缩放只靠 scale 变换，不参与重新测量
+            table.setLayoutParams(new FrameLayout.LayoutParams(baseW,baseH));
+            wrap.setClipChildren(false); setClipChildren(false); }
+        ZoomScrollView(Context c,View table,FrameLayout wrap){ super(c); this.table=table; this.wrap=wrap;
+            scaler=new ScaleGestureDetector(c,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+                public boolean onScaleBegin(ScaleGestureDetector d){ pinching=true;
+                    if(getParent()!=null) getParent().requestDisallowInterceptTouchEvent(true); return true; }
+                public boolean onScale(ScaleGestureDetector d){
+                    float ns=Math.max(0.3f,Math.min(2f,tableScale*d.getScaleFactor()));
+                    applyScale(ns,d.getFocusX(),d.getFocusY()); return true; }
+                public void onScaleEnd(ScaleGestureDetector d){ pinching=false; }
+            });
+            taps=new GestureDetector(c,new GestureDetector.SimpleOnGestureListener(){
+                public boolean onDoubleTap(MotionEvent e){ applyScale(1f,e.getX(),e.getY()); return true; }
+            });
+        }
+        void applyScale(float ns,float focusX,float focusY){
+            ensureBase();
+            float old=tableScale; tableScale=ns;
+            table.setPivotX(0); table.setPivotY(0);
+            table.setScaleX(ns); table.setScaleY(ns);
+            if(baseW>0&&baseH>0){ // 占位尺寸=自然尺寸×缩放，宽高同步更新并重新布局
+                wrap.setLayoutParams(new FrameLayout.LayoutParams(
+                    Math.round(baseW*ns),Math.round(baseH*ns)));
+                wrap.requestLayout(); requestLayout();
+                if(scrollView!=null) scrollView.requestLayout(); }
+            if(old!=ns&&focusX>0){ // 仅横向保持捏合中心不跳；纵向不补偿，避免整页被顶走藏起内容
+                int newScrollX=Math.round((getScrollX()+focusX)/old*ns-focusX);
+                post(()->scrollTo(Math.max(0,newScrollX),0));
+            }
+            if(zoomLabel!=null) zoomLabel.setText(zoomHint());
+        }
+        public boolean onInterceptTouchEvent(MotionEvent e){
+            if(e.getPointerCount()>=2){ if(getParent()!=null)
+                getParent().requestDisallowInterceptTouchEvent(true); return true; }
+            return super.onInterceptTouchEvent(e);
+        }
+        public boolean onTouchEvent(MotionEvent e){
+            taps.onTouchEvent(e); scaler.onTouchEvent(e);
+            if(pinching||e.getPointerCount()>=2){
+                if(getParent()!=null) getParent().requestDisallowInterceptTouchEvent(true);
+                return true; }
+            if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){
+                if(getParent()!=null) getParent().requestDisallowInterceptTouchEvent(false); }
+            return super.onTouchEvent(e);
+        }
     }
     View divider(){ View v=new View(this); v.setBackgroundColor(C_DIVIDER);
         v.setLayoutParams(new TableLayout.LayoutParams(-1,Math.max(1,dp(1)))); return v; }
