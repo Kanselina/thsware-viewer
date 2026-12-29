@@ -1,0 +1,26 @@
+# 构建产物与签名
+*.apk
+*.idsig
+*.keystore
+app/build/
+*.class
+
+# 用户工程文件与导出（不得进仓库）
+*.Qdy7
+*.Qdy
+*.Qdg7
+*.Qdg
+*.mdb
+*.accdb
+*.csv
+*.pdf
+# 例外：内置示例清单
+!app/assets/sample.xlsx
+
+# Python
+__pycache__/
+*.pyc
+
+# 系统
+.DS_Store
+Thumbs.db

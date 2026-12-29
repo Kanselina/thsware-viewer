@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.kan.thswareviewer">
+    <application android:label="斯维尔清单查看器" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.Material.Light">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- 文件关联：在文件管理器里直接点 .Qdy7/.Qdg7/.Qdy/.Qdg 打开本 App。
+                 安卓 pathPattern 是简易 glob：. 必须写成 \\.，* 表示任意字符重复。
+                 关联靠扩展名匹配；mimeType 同时声明 */* 与 application/octet-stream，
+                 覆盖文件管理器按 MIME 过滤时给出的各种类型。 -->
+            <intent-filter android:label="斯维尔清单查看器">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="*/*"/>
+                <data android:mimeType="application/octet-stream"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdy7"/>
+                <data android:host="*" android:pathPattern=".*\\.qdy7"/>
+                <data android:host="*" android:pathPattern=".*\\.QDY7"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdg7"/>
+                <data android:host="*" android:pathPattern=".*\\.qdg7"/>
+                <data android:host="*" android:pathPattern=".*\\.QDG7"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdy"/>
+                <data android:host="*" android:pathPattern=".*\\.qdy"/>
+                <data android:host="*" android:pathPattern=".*\\.QDY"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdg"/>
+                <data android:host="*" android:pathPattern=".*\\.qdg"/>
+                <data android:host="*" android:pathPattern=".*\\.QDG"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

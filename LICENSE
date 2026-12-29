@@ -1,0 +1,13 @@
+斯维尔清单查看器（THSware Viewer）
+
+作者：Kan
+作者邮箱：kanselina@usa.com
+
+声明：本工具仅供本人使用，不作商业用途。
+未经作者许可，不得将本工具及其源码用于商业目的。
+
+第三方组件（各自许可证不变）：
+- Jackcess 4.0.8：Copyright Health Market Science, Inc.，Apache License 2.0
+  https://www.apache.org/licenses/LICENSE-2.0
+- Apache Commons Lang 3.12.0：Apache License 2.0
+- Apache Commons Logging 1.2：Apache License 2.0
