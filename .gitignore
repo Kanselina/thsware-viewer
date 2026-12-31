@@ -10,6 +10,9 @@ app/build/
 *.Qdy
 *.Qdg7
 *.Qdg
+*.YQGMG
+*.GBQ7
+*.gbq7
 *.mdb
 *.accdb
 *.csv
@@ -20,6 +23,15 @@ app/build/
 # Python
 __pycache__/
 *.pyc
+
+# iOS 构建产物（工程由 XcodeGen 生成，IPA/Payload 不进仓库）
+ios/.build/
+ios/DerivedData/
+ios/DerivedDataDevice/
+ios/Payload/
+ios/*.ipa
+ios/ThswareViewer.xcodeproj/
+*.xcuserdata/
 
 # 系统
 .DS_Store

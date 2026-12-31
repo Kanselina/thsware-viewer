@@ -1,20 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.kan.thswareviewer">
     <application android:label="斯维尔清单查看器" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@android:style/Theme.Material.Light">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- 文件关联：在文件管理器里直接点 .Qdy7/.Qdg7/.Qdy/.Qdg 打开本 App。
-                 安卓 pathPattern 是简易 glob：. 必须写成 \\.，* 表示任意字符重复。
-                 关联靠扩展名匹配；mimeType 同时声明 */* 与 application/octet-stream，
-                 覆盖文件管理器按 MIME 过滤时给出的各种类型。 -->
+            <!-- v1.8 singleTask：微信等应用唤起时已有实例也走 onNewIntent，避免 singleTop 下新旧实例时序导致点允许无反应。文件关联 v1.6：拆多个 filter 覆盖主流文件管理器的各种发法。
+                 根因：旧版只有一个 filter 且带 pathPattern 扩展名。文件管理器
+                 (ES/系统) 多用 content:// Uri，路径常是 /document/<数字ID> 或
+                 编码过的路径，不以扩展名结尾，pathPattern 匹配不上 -> 选了
+                 本程序也没反应/列表里没有。安卓对 content Uri 没有按扩展名
+                 匹配的机制，未知扩展名文件管理器一般给 application/octet-stream。
+                 pathPattern 是简易 glob：. 必须写成 \\，* 表示任意字符重复。 -->
+            <!-- 1) file:// 路径带扩展名（部分文件管理器/旧系统） -->
             <intent-filter android:label="斯维尔清单查看器">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="content"/>
                 <data android:scheme="file"/>
                 <data android:mimeType="*/*"/>
                 <data android:mimeType="application/octet-stream"/>
@@ -30,6 +33,56 @@
                 <data android:host="*" android:pathPattern=".*\\.Qdg"/>
                 <data android:host="*" android:pathPattern=".*\\.qdg"/>
                 <data android:host="*" android:pathPattern=".*\\.QDG"/>
+                <data android:host="*" android:pathPattern=".*\\.YQGMG"/>
+                <data android:host="*" android:pathPattern=".*\\.yqgmg"/>
+                <data android:host="*" android:pathPattern=".*\\.Yqgmg"/>
+                <data android:host="*" android:pathPattern=".*\\.GBQ7"/>
+                <data android:host="*" android:pathPattern=".*\\.gbq7"/>
+                <data android:host="*" android:pathPattern=".*\\.Gbq7"/>
+            </intent-filter>
+            <!-- 2) content:// 路径带扩展名 -->
+            <intent-filter android:label="斯维尔清单查看器">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="*/*"/>
+                <data android:mimeType="application/octet-stream"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdy7"/>
+                <data android:host="*" android:pathPattern=".*\\.qdy7"/>
+                <data android:host="*" android:pathPattern=".*\\.QDY7"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdg7"/>
+                <data android:host="*" android:pathPattern=".*\\.qdg7"/>
+                <data android:host="*" android:pathPattern=".*\\.QDG7"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdy"/>
+                <data android:host="*" android:pathPattern=".*\\.qdy"/>
+                <data android:host="*" android:pathPattern=".*\\.QDY"/>
+                <data android:host="*" android:pathPattern=".*\\.Qdg"/>
+                <data android:host="*" android:pathPattern=".*\\.qdg"/>
+                <data android:host="*" android:pathPattern=".*\\.QDG"/>
+                <data android:host="*" android:pathPattern=".*\\.YQGMG"/>
+                <data android:host="*" android:pathPattern=".*\\.yqgmg"/>
+                <data android:host="*" android:pathPattern=".*\\.Yqgmg"/>
+                <data android:host="*" android:pathPattern=".*\\.GBQ7"/>
+                <data android:host="*" android:pathPattern=".*\\.gbq7"/>
+                <data android:host="*" android:pathPattern=".*\\.Gbq7"/>
+            </intent-filter>
+            <!-- 3) content:// 无扩展名路径：未知类型文件管理器给 octet-stream，
+                 不带 pathPattern 才能匹配 /document/<ID> 这类 Uri。
+                 代价：打开其它未知类型文件时选择列表里也会出现本程序，
+                 选错了会明确提示格式不支持，不会无反应。 -->
+            <intent-filter android:label="斯维尔清单查看器">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
+            <!-- 4) 分享/发送打开（部分文件管理器用 ACTION_SEND + EXTRA_STREAM） -->
+            <intent-filter android:label="斯维尔清单查看器">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/octet-stream"/>
             </intent-filter>
         </activity>
     </application>

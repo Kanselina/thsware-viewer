@@ -14,7 +14,7 @@ javac -encoding UTF-8 -source 17 -target 17 -classpath "$AJAR:libs/jackcess-4.0.
   libs/jackcess-4.0.8.jar libs/commons-lang3-3.12.0.jar libs/commons-logging-1.2.jar
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 13 --version-name 1.3 -A assets
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 19 --version-name 1.9 -A assets
 cd build/dex && zip -q ../unsigned.apk classes*.dex && cd ../..
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 if [ ! -f debug.keystore ]; then
@@ -22,5 +22,5 @@ if [ ! -f debug.keystore ]; then
     -validity 10000 -storepass android -keypass android -dname "CN=THSware Viewer Debug,O=Kan,C=CN"
 fi
 "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --out thsware-viewer-v1.3.apk build/aligned.apk
-echo BUILD_OK; ls -lh thsware-viewer-v1.3.apk
+  --out thsware-viewer-v1.9.apk build/aligned.apk
+echo BUILD_OK; ls -lh thsware-viewer-v1.9.apk

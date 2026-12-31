@@ -21,11 +21,17 @@ public class MainActivity extends Activity {
     Database db; String curTable; List<String[]> curRows=new ArrayList<>(); List<String> curCols=new ArrayList<>();
     int shown=500; EditText search;
     byte[] qdyData; List<QdyParser.Table> qdyTables; Runnable backAction; List<Report.Sheet> qdyReports;
+    boolean yidaMode=false; boolean gbqMode=false;
     QdyParser.Project qdgProject; QdyParser.Unit curUnit; String docTitle="";
     static final int C_PRIMARY=0xFF1565C0,C_BG=0xFFF2F5F9,C_CARD=0xFFFFFFFF,C_BORDER=0xFFB6C2CC,C_TEXT=0xFF1A2733,C_MUTED=0xFF5B6B78,C_ZEBRA=0xFFEFF4F9,C_EMPH=0xFFFBF0DD,C_TOTAL=0xFFE1EDF8,C_DIVIDER=0xFFD3DEE8;
     static final String[] KEYS={"清单","定额","工程","项目","材料","取费","费用","预算","工料","信息价"};
-    static final String VERSION="v1.3";
+    static final String VERSION="v1.9";
     float tableScale=1f; TextView zoomLabel;
+    String lastIntentKey=""; long lastIntentAt=0; Uri pendingUri; String pendingName;
+    // v1.9 微信打开链路：待打开 Uri 持久化（进程被回收/冷启动也不丢）、
+    // 打开中标志（防重只挡进行中的重复投递，不挡失败后重试）、可见进度弹窗
+    volatile boolean opening=false; String openingKey="";
+    ProgressDialog openingDlg;
 
 
     int dp(int v){ return Math.round(v*getResources().getDisplayMetrics().density); }
@@ -67,9 +73,9 @@ public class MainActivity extends Activity {
         LinearLayout head=new LinearLayout(this); head.setOrientation(LinearLayout.VERTICAL);
         head.setBackground(bg(C_PRIMARY,14,0,0)); head.setPadding(dp(18),dp(18),dp(18),dp(18));
         head.addView(tv("斯维尔清单查看器",23,0xFFFFFFFF,true));
-        TextView sub=tv("直接打开斯维尔工程文件 .Qdy7/.Qdy 及项目工程 .Qdg7（多子单位工程）查看预算书报表（只读），也可打开 .xlsx/.csv/.xml，附带 .mdb 查看。",13,0xFFD6E6F5,false);
+        TextView sub=tv("直接打开斯维尔工程文件 .Qdy7/.Qdg7 与易达计价文件 .YQGMG 查看预算书报表（只读），也可打开 .xlsx/.csv/.xml，附带 .mdb 查看；广联达 .GBQ7 未加密版可直接查看报表，强加密版给出导出指引。",13,0xFFD6E6F5,false);
         sub.setPadding(0,dp(6),0,0); head.addView(sub); root.addView(head);
-        Button open=primaryBtn("选择文件 (.Qdy/.Qdg/.xlsx/.csv/.xml/.mdb)"); open.setOnClickListener(v->pick());
+        Button open=primaryBtn("选择文件 (.Qdy/.Qdg/.YQGMG/.GBQ7/.xlsx/.csv/.xml/.mdb)"); open.setOnClickListener(v->pick());
         open.setLayoutParams(lp(-1,-2,14)); root.addView(open);
         Button sample=secondaryBtn("打开内置示例清单 (xlsx)"); sample.setOnClickListener(v->openSample());
         sample.setLayoutParams(lp(-1,-2,10)); root.addView(sample);
@@ -95,22 +101,126 @@ public class MainActivity extends Activity {
             topFab.setVisibility(y>dp(500)?View.VISIBLE:View.GONE));
         setContentView(frame);
         handleIntent(getIntent()); // 文件管理器点 .Qdy7/.Qdg7 直接打开
+        checkPending(); // 冷启动兜底：上次微信投递后进程被回收，待打开文件还在
     }
     protected void onNewIntent(Intent intent){ super.onNewIntent(intent);
         setIntent(intent); handleIntent(intent); }
-    // 处理 ACTION_VIEW 传入的文件 Uri（content/file），直接打开解析，不只停在首页
+    protected void onResume(){ super.onResume();
+        // 冷/热启动兜底：intent 在界面就绪前到达、被系统延迟或进程被回收时，
+        // 回到前台再处理待打开文件（内存中的优先，其次持久化的）
+        if(pendingUri!=null&&!opening){ Uri u=pendingUri; pendingUri=null; openUri(u); }
+        else checkPending(); }
+    // 待打开文件持久化：微信点「允许」后若本进程被系统回收/重启，Uri 不丢；
+    // 只保留 10 分钟内的，过期清掉避免日后手动开 App 时突然打开旧文件
+    void savePending(Uri u,String name){ try{
+        getSharedPreferences("pending",MODE_PRIVATE).edit()
+            .putString("uri",u.toString()).putString("name",name)
+            .putLong("at",System.currentTimeMillis()).apply(); }catch(Exception ignored){} }
+    void clearPending(){ pendingUri=null; pendingName=null; try{
+        getSharedPreferences("pending",MODE_PRIVATE).edit().clear().apply(); }catch(Exception ignored){} }
+    void checkPending(){ if(opening||status==null) return; try{
+        SharedPreferences sp=getSharedPreferences("pending",MODE_PRIVATE);
+        String s=sp.getString("uri",null); long at=sp.getLong("at",0);
+        if(s==null) return;
+        if(System.currentTimeMillis()-at>10*60*1000){ clearPending(); return; }
+        // 已在处理同一文件就不重复；否则兜底打开（打开成功/失败弹窗后都会清掉）
+        if(s.equals(openingKey)) return;
+        openUri(Uri.parse(s));
+    }catch(Exception ignored){} }
+    // 处理文件管理器传入的文件：ACTION_VIEW 的 data、ACTION_SEND 的 EXTRA_STREAM、
+    // 以及 ClipData 里的 Uri 都认；拿不到文件时明确弹窗提示，不无反应（v1.6）
     void handleIntent(Intent intent){
-        if(intent==null||!Intent.ACTION_VIEW.equals(intent.getAction())) return;
-        Uri u=intent.getData(); if(u==null) return;
-        status.setText("正在打开："+displayName(u)+" …");
+        if(intent==null) return;
+        String act=intent.getAction();
+        if(!Intent.ACTION_VIEW.equals(act)&&!Intent.ACTION_SEND.equals(act)) return;
+        Uri u=intent.getData();
+        if(u==null){ Object s=intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if(s instanceof Uri) u=(Uri)s; }
+        if(u==null&&intent.getClipData()!=null&&intent.getClipData().getItemCount()>0)
+            u=intent.getClipData().getItemAt(0).getUri();
+        if(u==null){ status.setText("没有收到要打开的文件，请点「选择文件」手动选。");
+            Toast.makeText(this,"没有收到要打开的文件",Toast.LENGTH_LONG).show(); return; }
+        // 对方给了持久授权就收下，避免之后读不到；没给也不报错，临时授权够本次读取
+        try{ if((intent.getFlags()&Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)!=0)
+            getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }catch(Exception ignored){}
+        String name=displayName(u);
+        // 防重：只挡「正在打开同一文件」时的重复投递（微信点允许可能投递两次）；
+        // 上次已结束（成功或失败弹窗）后再点，一律重新打开，不会被防重挡住
+        String key=act+"|"+u.toString(); long now=System.currentTimeMillis();
+        if(opening&&key.equals(openingKey)) return;
+        if(key.equals(lastIntentKey)&&now-lastIntentAt<1500&&opening) return;
+        lastIntentKey=key; lastIntentAt=now;
+        savePending(u,name); // 先持久化再打开：进程被回收也能兜底
+        if(status==null){ pendingUri=u; pendingName=name; return; }
         openUri(u);
     }
+    void showOpening(String name,String stage){ runOnUiThread(()->{
+        if(isFinishing()||isDestroyed()) return;
+        status.setText("正在打开："+name+" …"+stage);
+        try{ if(openingDlg==null||!openingDlg.isShowing()){
+                openingDlg=new ProgressDialog(this);
+                openingDlg.setTitle("正在打开");
+                openingDlg.setCancelable(false);
+                openingDlg.show(); }
+            openingDlg.setMessage(name+"\n"+stage);
+        }catch(Exception ignored){} }); }
+    void hideOpening(){ runOnUiThread(()->{ try{
+        if(openingDlg!=null&&openingDlg.isShowing()) openingDlg.dismiss(); }catch(Exception ignored){}
+        openingDlg=null; }); }
+    // 来源给出的文件大小（微信/文件管理器一般会给），读不到返回 -1
+    long expectedSize(Uri u){ try(android.database.Cursor c=getContentResolver().query(u,null,null,null,null)){
+        if(c!=null&&c.moveToFirst()){ int i=c.getColumnIndex(OpenableColumns.SIZE);
+            if(i>=0&&!c.isNull(i)) return c.getLong(i); } }catch(Exception ignored){}
+        return -1; }
     void openUri(Uri u){
-        new Thread(()->{ try{ File f=new File(getCacheDir(),"picked.bin");
-            try(InputStream in=getContentResolver().openInputStream(u); OutputStream out=new FileOutputStream(f)){ byte[] buf=new byte[8192]; int n; while((n=in.read(buf))>0) out.write(buf,0,n); }
-            dispatch(f,displayName(u));
-        }catch(Exception e){ err(e);} }).start();
+        String name=displayName(u);
+        if(opening&&u.toString().equals(openingKey)) return;
+        opening=true; openingKey=u.toString();
+        savePending(u,name);
+        showOpening(name,"读取文件中，请稍候…"); // 打开过程可见，不再点允许没反应
+        new Thread(()->{
+            // 微信等应用给的是临时授权：立即复制到缓存，失败自动重试3次（间隔递增），
+            // 避免文件未下载完/授权延迟导致的偶发无反应；缓存文件唯一命名防并发覆盖
+            Exception last=null; long expected=expectedSize(u);
+            for(int attempt=1;attempt<=3;attempt++){
+                try{ if(attempt>1) showOpening(name,"第 "+attempt+" 次重试读取…");
+                    File f=new File(getCacheDir(),"picked-"+System.currentTimeMillis()+"-"+attempt+".bin");
+                    long copied=0;
+                    try(InputStream in=getContentResolver().openInputStream(u);
+                        OutputStream out=new FileOutputStream(f)){
+                        if(in==null) throw new IOException("读不到文件内容");
+                        byte[] buf=new byte[8192]; int n;
+                        while((n=in.read(buf))>0){ out.write(buf,0,n); copied+=n; } }
+                    // 完整性校验：0 字节或比来源大小小 = 没下载完/截断，明确提示重新下载
+                    if(copied==0) throw new IOException("文件是空的（0 字节），可能还没下载完");
+                    if(expected>0&&copied<expected)
+                        throw new IOException("文件不完整：应为 "+expected+" 字节，只读到 "+copied
+                            +" 字节，可能还没下载完或已截断");
+                    showOpening(name,"解析报表中…");
+                    dispatch(f,name);
+                    opening=false; openingKey=""; clearPending(); hideOpening(); return;
+                }catch(Exception e){ last=e;
+                    if(attempt<3){ try{ Thread.sleep(600L*attempt); }catch(Exception ignored){} } }
+            }
+            opening=false; openingKey=""; clearPending(); hideOpening();
+            String guide="\n\n微信里打不开时这样处理：\n"
+                +"1. 回微信先点开文件等它下载完，再点右上角「…」→ 用其他应用打开 → 选「斯维尔清单查看器」；\n"
+                +"2. 还不行就在微信里长按文件保存/下载到手机，再到文件管理器里点这个文件选本查看器打开；\n"
+                +"3. 或先打开本程序，点「选择文件」手动选保存到手机的这个文件。";
+            if(last instanceof SecurityException||last instanceof FileNotFoundException)
+                openFail(name,"微信给的临时读取授权已失效或文件还没下载到手机（已重试3次）。"
+                    +guide+"\n\n错误："+last);
+            else
+                openFail(name,"打不开（已重试3次）："+(last==null?"未知错误":last.getClass().getSimpleName()+": "+last.getMessage())
+                    +guide+"\n\n文件名："+name+"\n来源："+u);
+        }).start();
     }
+    void openFail(String name,String msg){ hideOpening();
+        runOnUiThread(()->{ if(isFinishing()||isDestroyed()) return;
+        status.setText("打开失败："+name+"\n"+msg);
+        new AlertDialog.Builder(this).setTitle("打开失败："+name).setMessage(msg)
+            .setPositiveButton("知道了",null).show(); }); }
     void showAbout(){ new AlertDialog.Builder(this).setTitle("关于")
         .setMessage("斯维尔清单查看器 "+VERSION+"\n\n作者：Kan\n作者邮箱：kanselina@usa.com\n\n本工具仅供本人使用，不作商业用途。")
         .setPositiveButton("确定",null).show(); }
@@ -145,24 +255,119 @@ public class MainActivity extends Activity {
                 if(s>=0) seg=seg.substring(s+1); if(!seg.isEmpty()) return seg; } }catch(Exception e){}
         return "文件"; }
     void dispatch(File f,String name) throws Exception {
-        byte[] head=new byte[64]; int hn; try(InputStream in=new FileInputStream(f)){ hn=in.read(head); }
-        String hs=new String(head,0,Math.max(0,hn),"ISO-8859-1");
+        byte[] head=new byte[GbqParser.HEADER_LEN]; int hn=0;
+        try(InputStream in=new FileInputStream(f)){ int k; while(hn<head.length&&(k=in.read(head,hn,head.length-hn))>0) hn+=k; }
         String low=name.toLowerCase();
+        if(low.endsWith(".gbq7")||GbqParser.isGbq(head,hn)){ openGbq(f,name,head,hn); return; }
+        if(YidaParser.isYida(head,hn)||low.endsWith(".yqgmg")){ openYida(f,name); return; }
         if(QdyParser.isQdg(head,hn)){ openQdg(f,name); return; }
         if(QdyParser.isQdy(head,hn)){ openQdy(f,name); return; }
         if(low.endsWith(".qdy")||low.contains(".qdy")||low.contains(".qdg")){
-            runOnUiThread(()->status.setText("不是斯维尔工程文件："+name+" 文件头没有 ThSware Database 标识，可能选错了文件或文件已损坏。"));
+            openFail(name,"不是斯维尔工程文件：文件头没有 ThSware Database 标识，"
+                +"可能选错了文件、文件已损坏，或微信里还没下载完整。\n\n"
+                +"请回微信等文件下载完再打开；或保存到手机后从文件管理器打开。");
             return;
         }
+        if(GbqOpenParser.isZip(head,hn)&&GbqOpenParser.isOpenGbq(f)){ openGbq(f,name,head,hn); return; }
         if(hn>=2&&head[0]=='P'&&head[1]=='K'){ openXlsx(f,name); return; }
         if(low.endsWith(".csv")){ openCsv(f,name); return; }
         if(low.endsWith(".xml")){ openXml(f,name); return; }
-        if(low.endsWith(".xls")){ runOnUiThread(()->status.setText("旧版 .xls 暂不支持，请另存为 .xlsx 后查看。")); return; }
-        openDb(f,name);
+        if(low.endsWith(".xls")){ openFail(name,"旧版 .xls 暂不支持，请另存为 .xlsx 后查看。"); return; }
+        if(low.endsWith(".mdb")||low.endsWith(".accdb")
+            ||(hn>19&&new String(head,4,15,java.nio.charset.StandardCharsets.US_ASCII).startsWith("Standard Jet DB"))
+            ||(hn>19&&new String(head,4,15,java.nio.charset.StandardCharsets.US_ASCII).startsWith("Standard ACE DB"))){
+            openDb(f,name); return; }
+        // v1.6 文件关联放宽后，其它未知类型文件也可能被选进来：明确提示，不无反应
+        openFail(name,"这不是本查看器支持的计价文件。\n\n支持：斯维尔 .Qdy7/.Qdg7、易达 .YQGMG、"
+            +"广联达 .GBQ7（未加密可直接查看、强加密给指引），以及 .xlsx/.csv/.xml/.mdb。");
+    }
+    // ---------- 广联达 GCCP7 GBQ7：未加密(ZIP)直接报表，强加密仅指引 ----------
+    void openGbq(File f,String name,byte[] head,int hn){
+        qdgProject=null; curUnit=null; yidaMode=false; gbqMode=false; backAction=null;
+        if(GbqOpenParser.isZip(head,hn)){ openGbqOpen(f,name); return; }
+        GbqParser.Info info=GbqParser.parse(head,hn,f.length());
+        docTitle=name.replaceFirst("(?i)\\.gbq7$","");
+        runOnUiThread(()->{
+            content.removeAllViews();
+            if(scrollView!=null) scrollView.post(()->scrollView.scrollTo(0,0));
+            if(!info.valid){
+                status.setText("打不开："+name+"\n"+info.problem);
+                content.addView(sectionTitle("无法识别为广联达 GBQ7 文件"));
+                TextView t=tv(info.problem+"\n\n请确认选的是广联达 GCCP7 的 .GBQ7 工程文件，"
+                    +"且文件已完整下载/复制（当前大小 "+GbqParser.fmtSize(info.fileSize)+"）。",15,C_TEXT,false);
+                t.setPadding(dp(2),dp(8),dp(2),0); content.addView(t);
+                return;
+            }
+            status.setText(name+"\n广联达 GCCP7 工程文件 · "+GbqParser.fmtSize(info.fileSize));
+            content.addView(sectionTitle("广联达 GCCP7 工程文件 (.GBQ7)"));
+            StringBuilder sb=new StringBuilder();
+            sb.append("已识别为广联达 GCCP7 工程文件。\n\n");
+            sb.append("文件：").append(name).append("\n");
+            sb.append("大小：").append(GbqParser.fmtSize(info.fileSize)).append("\n");
+            sb.append("工程 GUID：").append(info.guid).append("\n");
+            if(!info.maskedLock.isEmpty())
+                sb.append("疑似加密锁号：").append(info.maskedLock).append("（已打码）\n");
+            sb.append("\n该格式强加密（文件头之后为密文），没有工程密码/加密锁无法直接查看清单内容，"
+                +"本查看器不解析密文。");
+            TextView infoTv=tv(sb.toString(),15,C_TEXT,false);
+            infoTv.setBackground(bg(C_CARD,12,1,C_BORDER));
+            infoTv.setPadding(dp(16),dp(14),dp(16),dp(14));
+            infoTv.setLayoutParams(lp(-1,-2,10)); content.addView(infoTv);
+            content.addView(sectionTitle("怎么查看这个工程"));
+            TextView guide=tv("1. 在电脑上用广联达 GCCP7 打开该工程，导出 Excel（.xlsx）报表"
+                +"（如分部分项清单计价表、单位工程汇总表等）；\n"
+                +"2. 把导出的 .xlsx 传到手机，用本查看器打开即可查看、搜索、导出 CSV/PDF；\n"
+                +"3. 或者：若能提供工程密码，或在 GCCP7 里另存为未加密格式，可再联系接入直接解析。",
+                15,C_TEXT,false);
+            guide.setPadding(dp(2),dp(8),dp(2),0); content.addView(guide);
+            Button pickXlsx=primaryBtn("选择导出的 Excel (.xlsx) 打开");
+            pickXlsx.setLayoutParams(lp(-1,-2,16));
+            pickXlsx.setOnClickListener(v->pick()); content.addView(pickXlsx);
+        });
+    }
+    void openGbqOpen(File f,String name){
+        new Thread(()->{ try{
+            GbqOpenParser.Result r=GbqOpenParser.parse(f);
+            qdyReports=r.sheets; gbqMode=true;
+            docTitle=r.project.isEmpty()?name.replaceFirst("(?i)\\.gbq7$",""):r.project;
+            final String head=(r.project.isEmpty()?name:"工程："+r.project)
+                +"\n造价 "+fmtMoney(r.total)+" 元 · 广联达 GBQ7（未加密）";
+            runOnUiThread(()->{ status.setText(head); showQdyTables(); });
+        }catch(Exception e){
+            runOnUiThread(()->{ status.setText("打不开："+name+"\n"+e.getMessage());
+                content.removeAllViews();
+                content.addView(sectionTitle("广联达 GBQ7 解析失败"));
+                TextView t=tv(e.getMessage()+"\n\n可在电脑上用广联达 GCCP7 打开该工程，"
+                    +"导出 Excel（.xlsx）报表后用本查看器打开。",15,C_TEXT,false);
+                t.setPadding(dp(2),dp(8),dp(2),0); content.addView(t);
+                Button pickXlsx=primaryBtn("选择导出的 Excel (.xlsx) 打开");
+                pickXlsx.setLayoutParams(lp(-1,-2,16));
+                pickXlsx.setOnClickListener(v->pick()); content.addView(pickXlsx);
+            });
+        } }).start();
+    }
+    // ---------- 易达计价 YQGMG ----------
+    void openYida(File f,String name) throws Exception {
+        qdgProject=null; curUnit=null; yidaMode=true; gbqMode=false;
+        byte[] data=java.nio.file.Files.readAllBytes(f.toPath());
+        Map<String,byte[]> entries=YidaParser.entries(data);
+        byte[] report=entries.get("report/report.dat");
+        if(report==null||report.length<16||!new String(report,0,15,"ISO-8859-1").startsWith("SQLite format 3"))
+            throw new IOException("易达文件内没有 report/report.dat 报表库，无法生成报表（可能需在易达里先计算/保存）");
+        File dbFile=new File(getCacheDir(),"yida-report.db");
+        java.nio.file.Files.write(dbFile.toPath(),report);
+        qdyReports=YidaParser.buildReports(dbFile);
+        String proj=YidaParser.projectName(entries);
+        docTitle=proj.isEmpty()?name.replaceFirst("(?i)\\.yqgmg$",""):proj;
+        String total="";
+        for(Report.Sheet sh:qdyReports) if(sh.name.contains("汇总"))
+            for(String[] r:sh.rows) if(r[1].contains("计")&&r[0].isEmpty()) total=r[2];
+        final String head=(proj.isEmpty()?name:"工程："+proj)+(total.isEmpty()?"":"\n造价 "+total+" 元");
+        runOnUiThread(()->{ status.setText(head); showQdyTables(); });
     }
     // ---------- 斯维尔 Qdy ----------
     void openQdy(File f,String name) throws Exception {
-        qdgProject=null; curUnit=null;
+        qdgProject=null; curUnit=null; yidaMode=false; gbqMode=false;
         qdyData=java.nio.file.Files.readAllBytes(f.toPath());
         qdyTables=QdyParser.listTables(qdyData);
         // 工程名（若有）显示在状态栏
@@ -178,7 +383,7 @@ public class MainActivity extends Activity {
         runOnUiThread(()->{ status.setText(head); showQdyTables(); });
     }
     // ---------- 斯维尔 Qdg 项目工程（多子单位） ----------
-    void openQdg(File f,String name) throws Exception {
+    void openQdg(File f,String name) throws Exception { yidaMode=false; gbqMode=false;
         byte[] data=java.nio.file.Files.readAllBytes(f.toPath());
         qdgProject=QdyParser.parseProject(data); docTitle=qdgProject.name;
         runOnUiThread(()->{ status.setText("项目："+qdgProject.name+"\n造价 "+fmtMoney(qdgProject.total)+" 元 · "+qdgProject.units.size()+" 个子单位工程");
@@ -230,13 +435,14 @@ public class MainActivity extends Activity {
         if(qdgProject!=null){ Button back=secondaryBtn("← 返回子单位工程列表"); back.setLayoutParams(lp(-1,-2,10));
             back.setOnClickListener(v->showUnits()); content.addView(back);
             if(curUnit!=null) content.addView(sectionTitle(curUnit.name)); }
-        content.addView(sectionTitle("预算书报表"));
+        content.addView(sectionTitle(gbqMode?"广联达计价报表":yidaMode?"易达计价报表":"预算书报表"));
         String[] reports={"封面","D.1 工程项目最高投标限价汇总表","D.2 单位工程最高投标限价汇总表","E.1 分部分项工程项目清单计价表","E.2 措施项目清单计价表","E.5 增值税计价表"};
         int n=qdyReports!=null?qdyReports.size():reports.length;
         for(int i=0;i<n;i++){ final int idx=i;
             String title=qdyReports!=null?qdyReports.get(idx).name:reports[i];
             String sub=qdyReports!=null?qdyReports.get(idx).rows.size()+" 行":"";
             content.addView(card(title,sub,v->loadReport(idx))); }
+        if(yidaMode||gbqMode) return;
         // 原始数据表默认不显示，藏进高级入口
         Button adv=secondaryBtn("高级：原始数据表"); adv.setTextSize(13); adv.setTextColor(C_MUTED);
         adv.setLayoutParams(lp(-1,-2,18)); content.addView(adv);
